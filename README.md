@@ -99,7 +99,7 @@ Click **Updates...** in the launcher to check for updates. If updates are availa
 - Joypad support via SDL2
 - Missing online manual; use the [manual](MANUAL.md) provided in this repository instead (best UX if you have a .md viewer and can use the MANUAL.md that is shipped with the game after the CD-Content extraction).
 - Pro gamers may discover additional differences due to guessing of the original functionality.
-- The Carry Bomb feature is not yet implemented, atm the blue glove can only throw the bombs.
+- By default, the blue glove throws bombs immediately. To carry them before throwing, open **Mods...** in the launcher and enable [Carry bombs](MODS_MANUAL.md#carry-bombs).
 
 ## Manual
 See the [manual](MANUAL.md) for detailed information.
