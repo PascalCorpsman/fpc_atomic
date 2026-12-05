@@ -6,9 +6,9 @@ Source   : https://github.com/PascalCorpsman/fpc_atomic
 Wiki     : https://en.wikipedia.org/wiki/Atomic_Bomberman
 
 ## Description
-FPC Atomic is an open-source multiplayer recreation inspired by the gameplay and netplay feeling of Atomic Bomberman (1997). This project features a completely modern TCP/IP network stack (replacing the original IPX protocol) and focuses exclusively on multiplayer matches.
+FPC Atomic is an open-source reimplementation of the Atomic Bomberman (1997) game engine focused on network multiplayer. The goal is to make the game playable over TCP/IP instead of the original IPX protocol, not to replace the original game feature for feature. **The original single-player mode is outside the project's scope and will not be added.** AI opponents are available in hosted network matches, not as a separate single-player mode.
 
-This repository hosts only the custom source code. To protect the intellectual property of the original creators, this project contains absolutely no graphics, music, or sound effects. To play, users must extract and convert the assets from their own, legally purchased Atomic Bomberman game disc as detailed in the setup guide below.
+FPC Atomic does not ship the original game's graphics or audio. You can extract them from your own Atomic Bomberman CD using the launcher, or generate an alternative asset set without the CD. Both options are described below.
 
 
 ## Preview:
@@ -60,6 +60,14 @@ The steps shown here are only needed to be done once (for installation).
 6. start the game by executing "atomic_launcher" and enjoy
 7. optional: create own graphics sets with **Graphics...** in the launcher and switch between them and the original with the arrows below the image, see the [graphics manual](GRAPHICS_MANUAL.md)
 
+## Original sounds, voices, and music
+
+The CD extractor imports original sound effects, voice clips, menu music, and in-game music for the maps. FPC Atomic uses these in the menus and in network matches, but it does not use every audio clip from the original game.
+
+To hear the original audio, complete the CD extraction in step 4 and select **Sounds: Original (CD)** in the launcher. This works even with generated graphics. The default **Automatic** setting uses the selected graphics set's own audio when available. Generated sounds, voices, and menu music are not the original recordings.
+
+Use **Test sounds** in the launcher to preview an explosion, a voice clip, and the start of the menu music. The preview works even when playback is switched off, so also check **Play sounds** and **Play music** in the launcher if audio is missing in the game. See [Sounds in the graphics manual](GRAPHICS_MANUAL.md#sounds) for details.
+
 ## How do i get updates ?
 By using the launcher you can click the "check for update" feature to check wether there are updates available. If so, the launcher automatically asks you to download the updates.
 
@@ -67,8 +75,7 @@ By using the launcher you can click the "check for update" feature to check weth
 
 - Implementation in TCP (instead of slow IPX)
 - Custom AI implementation
-- Single player mode is not present
-- Not all sounds are used
+- No dedicated single-player mode by design
 - Joypad support via SDL2
 - Missing online manual; use the [manual](MANUAL.md) provided in this repository instead (best UX if you have a .md viewer and can use the MANUAL.md that is shipped with the game after the CD-Content extraction).
 - Pro gamers may discover additional differences due to guessing of the original functionality.
@@ -79,7 +86,7 @@ See the [manual](MANUAL.md) for detailed information.
 
 ## FAQ
 Q: The game tells me "Info : Not yet implemented."?<br>
-A: The game was never intended to be fully reimplemented. Only the network features are functional, so only "Start Network," "Join Network," "Options," and "Exit Bomberman" will work.
+A: Some entries in the original main menu are retained for appearance only. Use **Start Network** or **Join Network** to play; **Options** and **Exit Bomberman** also work. The **Single Player** entry is not a planned feature.
 
 Q: I am running Linux and get the error "Could not detect X-Terminal program. Press OK to ignore and risk data corruption. Press Abort to kill the program." when trying to start a network game.<br>
 A: This error occurs because the game cannot detect a "bash" shell on your Linux system. Try starting the server manually (see the [server control commands](MANUAL.md#server-control-commands) section in the manual), and then connect to the manually started server.
