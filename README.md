@@ -10,6 +10,28 @@ FPC Atomic is an open-source reimplementation of the Atomic Bomberman (1997) gam
 
 FPC Atomic does not ship the original game's graphics or audio. You can extract them from your own Atomic Bomberman CD using the launcher, or generate an alternative asset set without the CD. Both options are described below.
 
+## Quick start: play without the CD
+
+1. **Download the launcher.** Get `atomic_launcher.exe` (Windows) or `atomic_launcher` (Linux) from the [latest release](https://github.com/PascalCorpsman/fpc_atomic/releases/latest). Save it in a folder you can write to. On Linux, open a terminal in that folder and run `chmod +x atomic_launcher`.
+2. **Install the game.** Open the launcher, click **Updates...**, leave the files selected, and click **Update**. When the downloads finish, click **Close** to return to the launcher. You can ignore the updater's suggestion to run the CD extractor: the next step creates the missing game data without a CD.
+
+   ![Update overview with the game files selected and the Update button at the bottom](documentation/launcher-update.png)
+
+3. **Generate graphics and sounds.** If the setup dialog isn't already open, click **Setup...** under **Installation**. Choose **Generate own (recommended)**, then click one of the four styles. The screenshots use **Pixel art**. Once that set is ready, the launcher selects it and you can play while the other three are generated in the background.
+
+   ![First-run setup with the Generate own button above the CD option](documentation/launcher-setup.png)
+
+   ![Graphics style chooser with Flat with outline, Soft shaded, Pixel art, and Retro](documentation/launcher-styles.png)
+
+4. **Launch the game.** Once the launch button turns blue, enter your **Player name**, optionally check **Controls...**, and click **Launch FPC Atomic**. Keep the sound source on **Automatic** to use the generated sounds and music. On Linux, if the game reports that `libbass.so` is missing, run `bash Linux_sound_install_script.sh` from the game folder and try again.
+
+   ![Launcher ready to play with Pixel selected, automatic sounds, and the blue Launch FPC Atomic button](documentation/launcher-ready.png)
+
+   In the game menu, choose **Start Network Game** to host (including when playing against AI) or **Join Network Game** to join an existing match. The **Start Game** entry is not a playable single-player mode. See the [game manual](MANUAL.md#how-to-start-a-game) for the steps from the lobby to the first round.
+
+   ![Game menu with generated Pixel art, showing the Start Network Game and Join Network Game entries](documentation/launcher-game-menu.png)
+
+To switch graphics sets later, use the arrows directly below the preview image. See the [graphics manual](GRAPHICS_MANUAL.md) for more options.
 
 ## Preview:
 
@@ -30,10 +52,8 @@ Retro:<br>
 Soft:<br>
 ![](documentation/preview_soft.png)
 
-## What needs to be done to play the game?
-The steps shown here are only needed to be done once (for installation).
-
-**No CD?** Skip steps 1 and 4: on the first start the launcher asks where the graphics and sounds should come from. Choose **Generate own**, pick one of four styles and play after about 15 seconds; the launcher computes everything (figure, bombs, maps, menus, schemes, game sounds, menu music), the other three styles follow in the background. **Setup...** in the launcher asks again any time. See the [graphics manual](GRAPHICS_MANUAL.md).
+## Optional: install the original CD assets
+Follow these steps only if you want to use the original graphics or sounds from your own CD. Otherwise, use the [CD-free quick start](#quick-start-play-without-the-cd) above.
 
 ![](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/PascalCorpsman/fpc_atomic/main/documentation/installation.plantuml)
 
@@ -46,7 +66,7 @@ The steps shown here are only needed to be done once (for installation).
    >
    > chmod +x atomic_launcher
    >
-3. run the "atomic_launcher", click "check for updates" and then "Download and update files"<br>
+3. run the launcher, click **Updates...**, and then click **Update**<br>
    3.1 Linux users may need to run the following commands:
    >
    > sudo aptitude install libssl-dev
@@ -57,7 +77,7 @@ The steps shown here are only needed to be done once (for installation).
    4.3 choose "Only create missing files" or "Create all files again" and click "Start extraction"  
 5. read the [manual](MANUAL.md)<br>
    5.5 if you are a Linux user run the "Linux_sound_install_script.sh"
-6. start the game by executing "atomic_launcher" and enjoy
+6. click **Launch FPC Atomic** in the launcher
 7. optional: create own graphics sets with **Graphics...** in the launcher and switch between them and the original with the arrows below the image, see the [graphics manual](GRAPHICS_MANUAL.md)
 
 ## Original sounds, voices, and music
@@ -69,7 +89,7 @@ To hear the original audio, complete the CD extraction in step 4 and select **So
 Use **Test sounds** in the launcher to preview an explosion, a voice clip, and the start of the menu music. The preview works even when playback is switched off, so also check **Play sounds** and **Play music** in the launcher if audio is missing in the game. See [Sounds in the graphics manual](GRAPHICS_MANUAL.md#sounds) for details.
 
 ## How do i get updates ?
-By using the launcher you can click the "check for update" feature to check wether there are updates available. If so, the launcher automatically asks you to download the updates.
+Click **Updates...** in the launcher to check for updates. If updates are available, click **Update** to install the selected files.
 
 ## Differences to the original
 
