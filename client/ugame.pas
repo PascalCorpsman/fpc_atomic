@@ -1453,162 +1453,174 @@ Begin
   If DoLog Then
     EnterID := LogEnter('TGame.OnReceivedChunk : ' + MessageIdentifierToString(Chunk.UserDefinedID));
   fLastServerDataTick := GetTickCount64;
-  Case (Chunk.UserDefinedID And $FFFF) Of
-    miUpdateMasterID: Begin
-        HandleUpdateMasterId(Chunk.Data);
-      End;
-    miPlaySoundEffekt: Begin
-        HandlePlaySoundEffekt(Chunk.Data);
-      End;
-    miTogglePause: Begin
-        b := false;
-        Chunk.Data.Read(b, SizeOf(b));
-        HandleSetPause(b);
-      End;
-    miRequestLoginResult: Begin
-        i := -1;
-        Chunk.Data.Read(i, sizeof(i));
-        If i = EC_No_Error Then Begin
-          TJoinMenu(fScreens[sJoinNetwork]).Connected := true;
+  Try
+    Case (Chunk.UserDefinedID And $FFFF) Of
+      miUpdateMasterID: Begin
+          HandleUpdateMasterId(Chunk.Data);
+        End;
+      miPlaySoundEffekt: Begin
+          HandlePlaySoundEffekt(Chunk.Data);
+        End;
+      miTogglePause: Begin
+          b := false;
+          Chunk.Data.Read(b, SizeOf(b));
+          HandleSetPause(b);
+        End;
+      miRequestLoginResult: Begin
           i := -1;
           Chunk.Data.Read(i, sizeof(i));
-          fUserID := i;
-          i := -1;
-          Chunk.Data.Read(i, sizeof(i));
-          fMasterUserID := i;
-          // Wir dürfen mit machen, sind wir auch der "Boss", dann müssen wir dem Server nun unsere Scheme informationen zusenden
-          If fUserID = fMasterUserID Then Begin
-            SendSettings();
+          If i = EC_No_Error Then Begin
+            TJoinMenu(fScreens[sJoinNetwork]).Connected := true;
+            i := -1;
+            Chunk.Data.Read(i, sizeof(i));
+            fUserID := i;
+            i := -1;
+            Chunk.Data.Read(i, sizeof(i));
+            fMasterUserID := i;
+            // Wir dürfen mit machen, sind wir auch der "Boss", dann müssen wir dem Server nun unsere Scheme informationen zusenden
+            If fUserID = fMasterUserID Then Begin
+              SendSettings();
+            End;
+            UpdatePlayerIsFirst(); // Das Stellt gleich alle Screens richtig ein ;)
+          End
+          Else Begin
+            // Wir dürfen nicht mit spielen, also alles wieder zurück auf Anfang
+            s := 'Unknown error.';
+            Case i Of
+              EC_User_already_exists: s := 'A player with this username already joined the server.';
+              EC_game_full: s := 'Game already in progress. No additional connections are allowed.';
+              EC_Invalid_Versions: s := 'Server and client have different versions. Please use the same version as server!';
+              EC_Too_Much_Player: s := 'Only 10 player per server allowed, sorry this server is full!';
+              EC_Invalid_Username: s := 'Username invalid, login not allowed.';
+  {$IFDEF Release}
+              EC_Invalid_Mode_Versions: s := 'Server is in debug mode, while client in release mode -> not compatible.';
+  {$ELSE}
+              EC_Invalid_Mode_Versions: s := 'Server is in release mode, while client in debug mode ->  not compatible.';
+  {$ENDIF}
+            End;
+            Disconnect();
+            SwitchToScreen(sMainScreen);
+            LogShow('Could not join the server : ' + s, llInfo);
           End;
-          UpdatePlayerIsFirst(); // Das Stellt gleich alle Screens richtig ein ;)
-        End
-        Else Begin
-          // Wir dürfen nicht mit spielen, also alles wieder zurück auf Anfang
-          s := 'Unknown error.';
-          Case i Of
-            EC_User_already_exists: s := 'A player with this username already joined the server.';
-            EC_game_full: s := 'Game already in progress. No additional connections are allowed.';
-            EC_Invalid_Versions: s := 'Server and client have different versions. Please use the same version as server!';
-            EC_Too_Much_Player: s := 'Only 10 player per server allowed, sorry this server is full!';
-            EC_Invalid_Username: s := 'Username invalid, login not allowed.';
-{$IFDEF Release}
-            EC_Invalid_Mode_Versions: s := 'Server is in debug mode, while client in release mode -> not compatible.';
-{$ELSE}
-            EC_Invalid_Mode_Versions: s := 'Server is in release mode, while client in debug mode ->  not compatible.';
-{$ENDIF}
+        End;
+      miShowHurry: Begin
+          HandleHurryUp();
+        End;
+      miFlash: Begin
+          Chunk.Data.Read(fFlashIntensity, sizeof(fFlashIntensity));
+          Chunk.Data.Read(fFlashMs, sizeof(fFlashMs));
+          Chunk.Data.Read(fFlashFadeMs, sizeof(fFlashFadeMs));
+          // Spielen 2 an diesem PC, teilen sie sich den Bildschirm, dann gibt es keinen Flash
+          If (fPlayerIndex[ks0] = -1) Or (fPlayerIndex[ks1] = -1) Then Begin
+            fFlashTimeStamp := GetTickCount64;
           End;
-          Disconnect();
-          SwitchToScreen(sMainScreen);
-          LogShow('Could not join the server : ' + s, llInfo);
         End;
-      End;
-    miShowHurry: Begin
-        HandleHurryUp();
-      End;
-    miFlash: Begin
-        Chunk.Data.Read(fFlashIntensity, sizeof(fFlashIntensity));
-        Chunk.Data.Read(fFlashMs, sizeof(fFlashMs));
-        Chunk.Data.Read(fFlashFadeMs, sizeof(fFlashFadeMs));
-        // Spielen 2 an diesem PC, teilen sie sich den Bildschirm, dann gibt es keinen Flash
-        If (fPlayerIndex[ks0] = -1) Or (fPlayerIndex[ks1] = -1) Then Begin
-          fFlashTimeStamp := GetTickCount64;
+      miModInfo: Begin
+          fModTestMode := false;
+          Chunk.Data.Read(fModTestMode, sizeof(fModTestMode));
+          fGhostFlickerMs := 0;
+          Chunk.Data.Read(fGhostFlickerMs, sizeof(fGhostFlickerMs));
+          fBrickWalkTransparency := 0;
+          Chunk.Data.Read(fBrickWalkTransparency, sizeof(fBrickWalkTransparency));
+          // Spielmodus Hunter (Reihenfolge siehe TServer.SendModInfo)
+          fGameMode := gmClassic;
+          Chunk.Data.Read(fGameMode, sizeof(fGameMode));
+          fHuntedGold := false;
+          Chunk.Data.Read(fHuntedGold, sizeof(fHuntedGold));
+          fHuntedAura := false;
+          Chunk.Data.Read(fHuntedAura, sizeof(fHuntedAura));
+          fHuntedAuraSelf := false;
+          Chunk.Data.Read(fHuntedAuraSelf, sizeof(fHuntedAuraSelf));
+          fAiGameModes := 0;
+          Chunk.Data.Read(fAiGameModes, sizeof(fAiGameModes));
+          i := 0;
+          Chunk.Data.Read(i, sizeof(i)); // Action Replay in ms, 0 = aus
+          ReplaySetLength(i);
+          // Die Mods können auch noch kommen, wenn das Player Setup schon angezeigt wird
+          If assigned(fScreens[sPlayerSetup]) Then Begin
+            TPlayerSetupMenu(fScreens[sPlayerSetup]).GameMode := fGameMode;
+            TPlayerSetupMenu(fScreens[sPlayerSetup]).AiGameModes := fAiGameModes;
+          End;
         End;
-      End;
-    miModInfo: Begin
-        fModTestMode := false;
-        Chunk.Data.Read(fModTestMode, sizeof(fModTestMode));
-        fGhostFlickerMs := 0;
-        Chunk.Data.Read(fGhostFlickerMs, sizeof(fGhostFlickerMs));
-        fBrickWalkTransparency := 0;
-        Chunk.Data.Read(fBrickWalkTransparency, sizeof(fBrickWalkTransparency));
-        // Spielmodus Hunter (Reihenfolge siehe TServer.SendModInfo)
-        fGameMode := gmClassic;
-        Chunk.Data.Read(fGameMode, sizeof(fGameMode));
-        fHuntedGold := false;
-        Chunk.Data.Read(fHuntedGold, sizeof(fHuntedGold));
-        fHuntedAura := false;
-        Chunk.Data.Read(fHuntedAura, sizeof(fHuntedAura));
-        fHuntedAuraSelf := false;
-        Chunk.Data.Read(fHuntedAuraSelf, sizeof(fHuntedAuraSelf));
-        fAiGameModes := 0;
-        Chunk.Data.Read(fAiGameModes, sizeof(fAiGameModes));
-        i := 0;
-        Chunk.Data.Read(i, sizeof(i)); // Action Replay in ms, 0 = aus
-        ReplaySetLength(i);
-        // Die Mods können auch noch kommen, wenn das Player Setup schon angezeigt wird
-        If assigned(fScreens[sPlayerSetup]) Then Begin
-          TPlayerSetupMenu(fScreens[sPlayerSetup]).GameMode := fGameMode;
-          TPlayerSetupMenu(fScreens[sPlayerSetup]).AiGameModes := fAiGameModes;
+      miStartGame: Begin
+          HandleStartGame();
         End;
-      End;
-    miStartGame: Begin
-        HandleStartGame();
-      End;
-    miSkipReplay: Begin
-        // Der Master hat das Action Replay beendet, bei allen gleichzeitig
-        If fReplayActive Then ReplayFinish();
-      End;
-    miDrawGame: Begin
-        HandleDrawGame();
-      End;
-    miUpdatePlayerStatistik: Begin
-        HandleUpdatePlayerStatistik(Chunk.Data);
-      End;
-    miShowMatchStatistik: Begin
-        HandleSwitchToMatchStatistik(Chunk.data);
-      End;
-    miShowVictory: Begin
-        StoreLastMatchServer();
-        SwitchToScreen(sVictory);
-      End;
-    miServerStatistics: Begin
-        HandleServerStatistics(Chunk.Data);
-      End;
-    miUpdateGameData: Begin
-        If (fReplayMs > 0) And (fgameState = gs_Gaming) And (Not fReplayActive) Then ReplayRecord(Chunk.Data);
-        HandleUpdateGameData(Chunk.Data);
-      End;
-    miHeartBeat: Begin
-        ts := 0;
-        Chunk.Data.Read(ts, sizeof(ts));
-        m := TMemoryStream.Create;
-        m.Write(fUserID, sizeof(fUserID));
-        m.write(ts, sizeof(ts));
-        SendChunk(miHeartBeat, m);
-      End;
-    miRefreshPlayerStats: Begin
-        HandleRefreshPlayerStats(Chunk.Data);
-      End;
-    miSwitchToPlayerSetup: Begin
-        SwitchToScreen(sPlayerSetup);
-      End;
-    miCommandoBackToMainMenu: Begin
-        // Der Server Schmeißt alle raus, das macht er irgendwann, oder wenn er den Victory Screen anzeigt ;)
-        // So können sich vereinzelte spieler den Victory screen noch weiter ansehen und die anderen können schon wieder
-        // dem Join beitreten.
-        If fActualScreen <> fScreens[sVictory] Then Begin
-          SwitchToScreen(sMainScreen);
+      miSkipReplay: Begin
+          // Der Master hat das Action Replay beendet, bei allen gleichzeitig
+          If fReplayActive Then ReplayFinish();
         End;
-        Disconnect(); // Damit das klappt, muss der Spieler aber auf jeden Fall disconnecten.
+      miDrawGame: Begin
+          HandleDrawGame();
+        End;
+      miUpdatePlayerStatistik: Begin
+          HandleUpdatePlayerStatistik(Chunk.Data);
+        End;
+      miShowMatchStatistik: Begin
+          HandleSwitchToMatchStatistik(Chunk.data);
+        End;
+      miShowVictory: Begin
+          StoreLastMatchServer();
+          SwitchToScreen(sVictory);
+        End;
+      miServerStatistics: Begin
+          HandleServerStatistics(Chunk.Data);
+        End;
+      miUpdateGameData: Begin
+          If (fReplayMs > 0) And (fgameState = gs_Gaming) And (Not fReplayActive) Then ReplayRecord(Chunk.Data);
+          HandleUpdateGameData(Chunk.Data);
+        End;
+      miHeartBeat: Begin
+          ts := 0;
+          Chunk.Data.Read(ts, sizeof(ts));
+          m := TMemoryStream.Create;
+          m.Write(fUserID, sizeof(fUserID));
+          m.write(ts, sizeof(ts));
+          SendChunk(miHeartBeat, m);
+        End;
+      miRefreshPlayerStats: Begin
+          HandleRefreshPlayerStats(Chunk.Data);
+        End;
+      miSwitchToPlayerSetup: Begin
+          SwitchToScreen(sPlayerSetup);
+        End;
+      miCommandoBackToMainMenu: Begin
+          // Der Server Schmeißt alle raus, das macht er irgendwann, oder wenn er den Victory Screen anzeigt ;)
+          // So können sich vereinzelte spieler den Victory screen noch weiter ansehen und die anderen können schon wieder
+          // dem Join beitreten.
+          If fActualScreen <> fScreens[sVictory] Then Begin
+            SwitchToScreen(sMainScreen);
+          End;
+          Disconnect(); // Damit das klappt, muss der Spieler aber auf jeden Fall disconnecten.
+        End;
+      miSplashHint: Begin
+          s := Chunk.Data.ReadAnsiString;
+          LogShow(s, llInfo);
+        End;
+      miSwitchToFieldSetup: Begin
+          SwitchToScreen(sEditFieldSetup);
+        End;
+      miAvailableFieldList: Begin
+          HandleUpdateAvailableFieldList(Chunk.Data);
+        End;
+      miUpdateFieldSetup: Begin
+          HandleUpdateFieldSetup(CHunk.Data);
+        End;
+      miUpdateSettings: Begin
+          HandleLoadSettings(Chunk.Data)
+        End;
+    Else Begin
+        log('Unknown user defined id : ' + inttostr((Chunk.UserDefinedID And $FFFF)), llError);
       End;
-    miSplashHint: Begin
-        s := Chunk.Data.ReadAnsiString;
-        LogShow(s, llInfo);
-      End;
-    miSwitchToFieldSetup: Begin
-        SwitchToScreen(sEditFieldSetup);
-      End;
-    miAvailableFieldList: Begin
-        HandleUpdateAvailableFieldList(Chunk.Data);
-      End;
-    miUpdateFieldSetup: Begin
-        HandleUpdateFieldSetup(CHunk.Data);
-      End;
-    miUpdateSettings: Begin
-        HandleLoadSettings(Chunk.Data)
-      End;
-  Else Begin
-      log('Unknown user defined id : ' + inttostr((Chunk.UserDefinedID And $FFFF)), llError);
+    End;
+  Except
+    (*
+     * A message that does not fit (too short, invalid values) must not crash the game or leave the receive
+     * state of the chunk manager broken, so leave the server with a message.
+     *)
+    On e: Exception Do Begin
+      log('Invalid data from the server (' + MessageIdentifierToString(Chunk.UserDefinedID) + '): ' + e.Message, llError);
+      LogShow('Error: invalid data from the server, leaving the current session.', llError);
+      SwitchToScreen(sMainScreen); // Disconnects too
     End;
   End;
   If DoLog Then
@@ -2005,6 +2017,12 @@ Begin
   (* Wir Ziehen uns nun die Bomben Informationen raus ;-) *)
   fBombCount := 0;
   stream.Read(fBombCount, sizeof(fBombCount));
+  // fBombs has room for one bomb per field, more would write behind the array (OnReceivedChunk disconnects on the exception)
+  If (fBombCount < 0) Or (fBombCount > length(fBombs)) Then Begin
+    i := fBombCount;
+    fBombCount := 0;
+    Raise Exception.Create('Invalid bomb count ' + inttostr(i));
+  End;
   For i := 0 To fBombCount - 1 Do Begin
     stream.Read(fBombs[i].ColorIndex, SizeOf(fBombs[i].ColorIndex));
     stream.Read(fBombs[i].Position, SizeOf(fBombs[i].Position));
