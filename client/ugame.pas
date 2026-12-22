@@ -2867,9 +2867,10 @@ Begin
   End;
   // If we do not find a Local game after 3 tries, bring up the "Ask for IP Dialog"
   // Tries are in ms 0, 500 and 1000, the answer may need a while (WLAN, several adapters)
-  // An answer that comes while the dialog is open closes it again (Join -> StopJoinQuestion)
+  // Once the dialog is shown the search stops, a late answer would otherwise join a server while the user types an address
   If fUDPPingData.StartTickValue + 1550 <= GetTickCount64 Then Begin
     fUDPPingData.StartTickValue := GetTickCount64 + 1000 * 60 * 60; // Only poll once, by forwarding the next poll 1h this should be the case ;)
+    StopPingingForGames; // OnUDPConnection_Receive ignores all answers from now on
     key := VK_J;
     fScreens[sMainScreen].OnKeyDown(Nil, key, []);
   End;
