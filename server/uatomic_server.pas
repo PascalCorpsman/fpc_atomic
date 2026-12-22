@@ -144,6 +144,7 @@ Type
 
     Procedure RefreshAllPlayerStats(Uid: integer);
     Procedure PlayerLeaves(PlayerUid: integer);
+    Function IsLoggedIn(Uid: integer): Boolean; // True, if the socket with this uid has logged in successfully (has an entry in fUidInfos)
     Function GetActivePlayerCount(): Integer; // Ermittelt alle Spieler, derren UID <> NoPlayer ist !
     Procedure EvalFieldHashList(Const List: TFieldHashNameList; SendToMaster: Boolean);
 
@@ -745,7 +746,7 @@ Var
 Begin
   EnterID := LogEnter('TServer.HandleSwitchToPlayerSetup');
   SendSettings(); // Alle Clients werden nun Settingstechnisch Gleich Geschaltet
-  fConnectedClientCount := GetActivePlayerCount();
+  fConnectedClientCount := length(fUidInfos); // Every logged in client has exactly one entry in fUidInfos
   fGameState := gsPlayerSetup;
   SendChunk(miSwitchToPlayerSetup, Nil, 0);
   LogLeave(EnterID);
@@ -2381,9 +2382,12 @@ Begin
     fPLayer[i].Kills := 0;
     fPLayer[i].Score := 0;
   End;
-  If assigned(fChunkManager) And (cnt > 0) Then Begin
+  // Also logged in clients without a player slot have to go back to the main menu
+  If assigned(fChunkManager) And ((cnt > 0) Or (length(fUidInfos) > 0)) Then Begin
     SendChunk(miCommandoBackToMainMenu, Nil, 0);
   End;
+  // Everyone has to log in again, a client that is still connected (e.g. victory screen) no longer counts as logged in
+  setlength(fUidInfos, 0);
   // TODO: Klären was noch alles zurück gesetzt werden muss ..
   fSettings.MasterUid := -1;
   fActualField := Nil;
@@ -2573,6 +2577,15 @@ Begin
     LogLeave(EnterID);
     exit;
   End;
+  (*
+   * A socket that never logged in (login rejected or never sent) has no player slot and was
+   * never counted in fConnectedClientCount, so there is nothing to clean up.
+   *)
+  If Not IsLoggedIn(PlayerUid) Then Begin
+    Log('Disconnect of uid ' + inttostr(PlayerUid) + ', that was not logged in', llInfo);
+    LogLeave(EnterID);
+    exit;
+  End;
   cnt := 0;
   For i := 0 To high(fPLayer) Do Begin
     If fPLayer[i].UID = PlayerUid Then Begin
@@ -2689,11 +2702,25 @@ Begin
     // Der letzte Geht, zurück in den Edit Modus, macht nur im Timeout=0 Modus sinn, sonst beeden wir eh nach 1000ms
     HandleSwitchToWaitForPlayersToConnect;
   End;
-  fConnectedClientCount := fConnectedClientCount - 1;
+  fConnectedClientCount := max(0, fConnectedClientCount - 1);
   If (cnt = 0) And (fAutotimeout <> 0) Then Begin
     log(format('Lost last client, will shut down in %0.3fs', [fAutotimeout / 1000]), llInfo);
   End;
   LogLeave(EnterID);
+End;
+
+Function TServer.IsLoggedIn(Uid: integer): Boolean;
+Var
+  i: Integer;
+Begin
+  result := false;
+  If Uid <= 0 Then exit;
+  For i := 0 To high(fUidInfos) Do Begin
+    If fUidInfos[i].Uid = Uid Then Begin
+      result := true;
+      exit;
+    End;
+  End;
 End;
 
 Function TServer.GetActivePlayerCount: Integer;
