@@ -428,7 +428,13 @@ Begin
 
     Case (Chunk.UserDefinedID And $FFFF) Of
       miTogglePause: Begin
-          HandleTogglePause();
+          // Only players that are logged in may pause (HandleTogglePause checks gsPlaying)
+          If IsLoggedIn(Chunk.UID) Then Begin
+            HandleTogglePause();
+          End
+          Else Begin
+            log('Ignored toggle pause from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miClientKeyEvent: Begin
           HandleClientKeyEvent(Chunk.Data, Chunk.UID);
@@ -444,10 +450,22 @@ Begin
           HandleRequestUserLogin(Chunk.data, chunk.UID);
         End;
       miSwitchToPlayerSetup: Begin
-          HandleSwitchToPlayerSetup();
+          // Only the master leaves the lobby (on an empty server MasterUid is -1, so nobody can lock it)
+          If (Chunk.UID = fSettings.MasterUid) And (fGameState = gsWaitForPlayersToConnect) Then Begin
+            HandleSwitchToPlayerSetup();
+          End
+          Else Begin
+            log('Ignored switch to player setup from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miUpdateSettings: Begin
-          HandleLoadSettings(Chunk.Data);
+          // Same rule as miUpdateModSettings: only the master and only as long as the match is not running
+          If (Chunk.UID = fSettings.MasterUid) And (fGameState In [gsWaitForPlayersToConnect, gsPlayerSetup, gsMapSetup]) Then Begin
+            HandleLoadSettings(Chunk.Data);
+          End
+          Else Begin
+            log('Ignored settings from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miUpdateModSettings: Begin
           HandleUpdateModSettings(Chunk.Data, Chunk.UID);
@@ -461,10 +479,21 @@ Begin
           HandleChangePlayerKey(i, j, s, Chunk.UID);
         End;
       miSwitchToFieldSetup: Begin
-          HandleSwitchToMapProperties(Chunk.UID);
+          If (Chunk.UID = fSettings.MasterUid) And (fGameState = gsPlayerSetup) Then Begin
+            HandleSwitchToMapProperties(Chunk.UID);
+          End
+          Else Begin
+            log('Ignored switch to field setup from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miUpdateFieldSetup: Begin
-          HandleUpdateFieldSetup(Chunk.Data, Chunk.UID);
+          // The master sends the field just before miSwitchToFieldSetup (gsPlayerSetup) and while choosing it (gsMapSetup)
+          If (Chunk.UID = fSettings.MasterUid) And (fGameState In [gsPlayerSetup, gsMapSetup]) Then Begin
+            HandleUpdateFieldSetup(Chunk.Data, Chunk.UID);
+          End
+          Else Begin
+            log('Ignored field setup from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miDebugCommand: Begin
           HandleDebugCommand(Chunk.Data, Chunk.UID);
@@ -844,7 +873,7 @@ Var
 Begin
   EnterID := LogEnter(format('TServer.HandleChangePlayerKey (%d, %d, %s)', [PlayerIndex, Direction, PlayerName]));
   If (PlayerIndex < 0) Or (PlayerIndex > high(fPLayer)) Or
-    (Direction = 0) Or (UID = 0) Or (Not ValidNodeName(PlayerName)) Or
+    (Direction = 0) Or (Not IsLoggedIn(UID)) Or (Not ValidNodeName(PlayerName)) Or
     (Not (fGameState In [gsWaitForPlayersToConnect, gsPlayerSetup])) Then Begin
     LogLeave(EnterID);
     exit;
@@ -2430,10 +2459,11 @@ Begin
     End;
   End;
   (*
-   * Fehler, alle fliegen raus !
+   * Unknown field: only the sender gets a message, the selected field and all other players stay as they are
    *)
-  Log('Error, could not find field: ' + FieldName, llCritical);
-  HandleSwitchToWaitForPlayersToConnect();
+  m.free;
+  Log('Error, could not find field: ' + FieldName, llError);
+  SendSplashMessage('Error, the server does not know the field "' + FieldName + '".', Uid);
   LogLeave(EnterID);
 End;
 
