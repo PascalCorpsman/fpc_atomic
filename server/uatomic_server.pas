@@ -144,10 +144,12 @@ Type
 
     Procedure RefreshAllPlayerStats(Uid: integer);
     Procedure PlayerLeaves(PlayerUid: integer);
+    Function IsLoggedIn(Uid: integer): Boolean; // True, if the socket with this uid has logged in successfully (has an entry in fUidInfos)
     Function GetActivePlayerCount(): Integer; // Ermittelt alle Spieler, derren UID <> NoPlayer ist !
     Procedure EvalFieldHashList(Const List: TFieldHashNameList; SendToMaster: Boolean);
 
     Procedure CheckSynchrons;
+    Procedure KickSilentPlayers; // A player without heartbeat for PlayerLostTimeOut ms leaves like on a normal disconnect
     Procedure ApplyPause(Value: Boolean);
     Procedure CreateNewFrame; // Quasi das Virtuelle render
     Procedure UpdateAllClients; // Aktualisierung aller Clients
@@ -379,13 +381,22 @@ Begin
      * Es muss immer alles gelesen werden, sonst passieren merkwürdige Dinge
      *)
     ReadCnt := aSocket.Get(buffer, 1024);
-    If fGameState = gsWaitForPlayersToConnect Then Begin // Nur im Editor Modus, aktzeptieren wir Spieler, also Antworten wir auch nur wenn wir im Editor Modus sind
-      If GetActivePlayerCount() <> 0 Then Begin // Es ist midnestens 1 Spieler Angemeldet, also geben wir den Namen des 1. Spielers an
-        (*
-         * Das ist hier zwar Richtig, aber eigentlich Falsch, korrekt wäre das Suchen des 1. Spielers mit UID <> NoPlayer !
-         * -> Aktuell wertet der Client den String aber eh nicht aus, von daher, who cares...
-         *)
-        UserName := fPLayer[0].UserName + 's game';
+    // Only a real datagram gets an answer, the last Get that empties the socket returns 0 (before, every ping was answered twice)
+    If (ReadCnt > 0) And (fGameState = gsWaitForPlayersToConnect) Then Begin // Nur im Editor Modus, aktzeptieren wir Spieler, also Antworten wir auch nur wenn wir im Editor Modus sind
+      (*
+       * The name of the master, if there is none the first logged in player. Slot 0 may be empty
+       * (the launcher shows this name in its list of found games).
+       *)
+      UserName := '';
+      For i := 0 To high(fPLayer) Do Begin
+        If (fPLayer[i].UID > 0) And (fPLayer[i].UserName <> '') And
+          ((UserName = '') Or (fPLayer[i].UID = fSettings.MasterUid)) Then Begin
+          UserName := fPLayer[i].UserName;
+          If fPLayer[i].UID = fSettings.MasterUid Then break;
+        End;
+      End;
+      If UserName <> '' Then Begin // Es ist midnestens 1 Spieler Angemeldet, also geben wir den Namen des Masters an
+        UserName := UserName + 's game';
       End
       Else Begin // Gar kleine Spieler, dann nur den Servernamen
         UserName := 'no user connected';
@@ -427,26 +438,44 @@ Begin
 
     Case (Chunk.UserDefinedID And $FFFF) Of
       miTogglePause: Begin
-          HandleTogglePause();
+          // Only players that are logged in may pause (HandleTogglePause checks gsPlaying)
+          If IsLoggedIn(Chunk.UID) Then Begin
+            HandleTogglePause();
+          End
+          Else Begin
+            log('Ignored toggle pause from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miClientKeyEvent: Begin
           HandleClientKeyEvent(Chunk.Data, Chunk.UID);
         End;
       miHeartBeat: Begin
           i := -1;
-          chunk.Data.Read(i, sizeof(i));
+          chunk.Data.Read(i, sizeof(i)); // The uid the client sends is ignored, the heartbeat belongs to the sending socket
           ts := 0;
           chunk.Data.Read(ts, sizeof(ts));
-          HandleReceiveHeartBeat(i, ts);
+          HandleReceiveHeartBeat(Chunk.UID, ts);
         End;
       miRequestLogin: Begin
           HandleRequestUserLogin(Chunk.data, chunk.UID);
         End;
       miSwitchToPlayerSetup: Begin
-          HandleSwitchToPlayerSetup();
+          // Only the master leaves the lobby (on an empty server MasterUid is -1, so nobody can lock it)
+          If (Chunk.UID = fSettings.MasterUid) And (fGameState = gsWaitForPlayersToConnect) Then Begin
+            HandleSwitchToPlayerSetup();
+          End
+          Else Begin
+            log('Ignored switch to player setup from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miUpdateSettings: Begin
-          HandleLoadSettings(Chunk.Data);
+          // Same rule as miUpdateModSettings: only the master and only as long as the match is not running
+          If (Chunk.UID = fSettings.MasterUid) And (fGameState In [gsWaitForPlayersToConnect, gsPlayerSetup, gsMapSetup]) Then Begin
+            HandleLoadSettings(Chunk.Data);
+          End
+          Else Begin
+            log('Ignored settings from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miUpdateModSettings: Begin
           HandleUpdateModSettings(Chunk.Data, Chunk.UID);
@@ -460,10 +489,21 @@ Begin
           HandleChangePlayerKey(i, j, s, Chunk.UID);
         End;
       miSwitchToFieldSetup: Begin
-          HandleSwitchToMapProperties(Chunk.UID);
+          If (Chunk.UID = fSettings.MasterUid) And (fGameState = gsPlayerSetup) Then Begin
+            HandleSwitchToMapProperties(Chunk.UID);
+          End
+          Else Begin
+            log('Ignored switch to field setup from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miUpdateFieldSetup: Begin
-          HandleUpdateFieldSetup(Chunk.Data, Chunk.UID);
+          // The master sends the field just before miSwitchToFieldSetup (gsPlayerSetup) and while choosing it (gsMapSetup)
+          If (Chunk.UID = fSettings.MasterUid) And (fGameState In [gsPlayerSetup, gsMapSetup]) Then Begin
+            HandleUpdateFieldSetup(Chunk.Data, Chunk.UID);
+          End
+          Else Begin
+            log('Ignored field setup from ' + inttostr(Chunk.UID), llWarning);
+          End;
         End;
       miDebugCommand: Begin
           HandleDebugCommand(Chunk.Data, Chunk.UID);
@@ -609,6 +649,12 @@ Var
   ClientMode: Byte;
 Begin
   EnterID := LogEnter('TServer.HandleUserLoginRequest');
+  // A second login on the same connection would give it a second player slot and a second entry in fUidInfos
+  If IsLoggedIn(UID) Then Begin
+    log('Ignored second login from ' + inttostr(UID), llWarning);
+    LogLeave(EnterID);
+    exit;
+  End;
   ClientVersion := $FFFFFFFF;
   Stream.Read(ClientVersion, sizeof(ClientVersion));
   m := TMemoryStream.Create;
@@ -745,7 +791,7 @@ Var
 Begin
   EnterID := LogEnter('TServer.HandleSwitchToPlayerSetup');
   SendSettings(); // Alle Clients werden nun Settingstechnisch Gleich Geschaltet
-  fConnectedClientCount := GetActivePlayerCount();
+  fConnectedClientCount := length(fUidInfos); // Every logged in client has exactly one entry in fUidInfos
   fGameState := gsPlayerSetup;
   SendChunk(miSwitchToPlayerSetup, Nil, 0);
   LogLeave(EnterID);
@@ -843,7 +889,7 @@ Var
 Begin
   EnterID := LogEnter(format('TServer.HandleChangePlayerKey (%d, %d, %s)', [PlayerIndex, Direction, PlayerName]));
   If (PlayerIndex < 0) Or (PlayerIndex > high(fPLayer)) Or
-    (Direction = 0) Or (UID = 0) Or (Not ValidNodeName(PlayerName)) Or
+    (Direction = 0) Or (Not IsLoggedIn(UID)) Or (Not ValidNodeName(PlayerName)) Or
     (Not (fGameState In [gsWaitForPlayersToConnect, gsPlayerSetup])) Then Begin
     LogLeave(EnterID);
     exit;
@@ -2381,9 +2427,12 @@ Begin
     fPLayer[i].Kills := 0;
     fPLayer[i].Score := 0;
   End;
-  If assigned(fChunkManager) And (cnt > 0) Then Begin
+  // Also logged in clients without a player slot have to go back to the main menu
+  If assigned(fChunkManager) And ((cnt > 0) Or (length(fUidInfos) > 0)) Then Begin
     SendChunk(miCommandoBackToMainMenu, Nil, 0);
   End;
+  // Everyone has to log in again, a client that is still connected (e.g. victory screen) no longer counts as logged in
+  setlength(fUidInfos, 0);
   // TODO: Klären was noch alles zurück gesetzt werden muss ..
   fSettings.MasterUid := -1;
   fActualField := Nil;
@@ -2426,10 +2475,11 @@ Begin
     End;
   End;
   (*
-   * Fehler, alle fliegen raus !
+   * Unknown field: only the sender gets a message, the selected field and all other players stay as they are
    *)
-  Log('Error, could not find field: ' + FieldName, llCritical);
-  HandleSwitchToWaitForPlayersToConnect();
+  m.free;
+  Log('Error, could not find field: ' + FieldName, llError);
+  SendSplashMessage('Error, the server does not know the field "' + FieldName + '".', Uid);
   LogLeave(EnterID);
 End;
 
@@ -2437,9 +2487,14 @@ Procedure TServer.HandleReceiveHeartBeat(p: integer; t: int64);
 Var
   i: Integer;
 Begin
-  If fGameState <> gsPlaying Then exit;
+  If (fGameState <> gsPlaying) Or (p <= 0) Then exit;
+  (*
+   * t is the echo of the timestamp the server sent (CheckSynchrons): a value from the future is not possible,
+   * and an older echo than the last one (or garbage like 0) must not move the time back.
+   *)
+  If t > int64(GetTickCount64) Then t := GetTickCount64;
   For i := 0 To high(fPLayer) Do Begin
-    If fPLayer[i].UID = p Then Begin
+    If (fPLayer[i].UID = p) And (t > int64(fPLayer[i].LastSynchronTimeStamp)) Then Begin
       fPLayer[i].LastSynchronTimeStamp := t;
     End;
   End;
@@ -2573,6 +2628,15 @@ Begin
     LogLeave(EnterID);
     exit;
   End;
+  (*
+   * A socket that never logged in (login rejected or never sent) has no player slot and was
+   * never counted in fConnectedClientCount, so there is nothing to clean up.
+   *)
+  If Not IsLoggedIn(PlayerUid) Then Begin
+    Log('Disconnect of uid ' + inttostr(PlayerUid) + ', that was not logged in', llInfo);
+    LogLeave(EnterID);
+    exit;
+  End;
   cnt := 0;
   For i := 0 To high(fPLayer) Do Begin
     If fPLayer[i].UID = PlayerUid Then Begin
@@ -2689,11 +2753,25 @@ Begin
     // Der letzte Geht, zurück in den Edit Modus, macht nur im Timeout=0 Modus sinn, sonst beeden wir eh nach 1000ms
     HandleSwitchToWaitForPlayersToConnect;
   End;
-  fConnectedClientCount := fConnectedClientCount - 1;
+  fConnectedClientCount := max(0, fConnectedClientCount - 1);
   If (cnt = 0) And (fAutotimeout <> 0) Then Begin
     log(format('Lost last client, will shut down in %0.3fs', [fAutotimeout / 1000]), llInfo);
   End;
   LogLeave(EnterID);
+End;
+
+Function TServer.IsLoggedIn(Uid: integer): Boolean;
+Var
+  i: Integer;
+Begin
+  result := false;
+  If Uid <= 0 Then exit;
+  For i := 0 To high(fUidInfos) Do Begin
+    If fUidInfos[i].Uid = Uid Then Begin
+      result := true;
+      exit;
+    End;
+  End;
 End;
 
 Function TServer.GetActivePlayerCount: Integer;
@@ -2794,6 +2872,36 @@ Begin
       log('Deactivate synchronising pause.', llInfo);
       fSyncPause := false;
       ApplyPause(fpausing);
+    End;
+  End;
+End;
+
+Procedure TServer.KickSilentPlayers;
+Var
+  n: int64;
+  i, uid: integer;
+  aSocket: TLSocket;
+Begin
+  (*
+   * Without a FIN (cable pulled, WLAN gone, sleeping laptop) the TCP connection stays open and
+   * CheckSynchrons would pause the match forever. During a pause by a player no heartbeats are sent,
+   * ApplyPause shifts LastSynchronTimeStamp afterwards, so that time does not count.
+   *)
+  If fpausing Then exit;
+  n := GetTickCount64;
+  For i := 0 To high(fPLayer) Do Begin
+    If (fPLayer[i].UID > 0) And (n - int64(fPLayer[i].LastSynchronTimeStamp) > PlayerLostTimeOut) Then Begin
+      uid := fPLayer[i].UID;
+      log(format('No heartbeat from %s for %d ms, the player has left.', [fPLayer[i].UserName, PlayerLostTimeOut]), llWarning);
+      (*
+       * A disconnect from our side does not raise OnDisconnect (lnet only does that when the peer closes
+       * or inside its receive event), so PlayerLeaves is called here, the same way as on a normal disconnect.
+       * Disconnect first, so that the messages of PlayerLeaves do not go to the dead connection.
+       *)
+      aSocket := fChunkManager.UIDToSocket(uid);
+      If assigned(aSocket) Then aSocket.Disconnect(true);
+      PlayerLeaves(uid);
+      exit; // PlayerLeaves changes fPLayer and maybe the game state, the next one in the next loop
     End;
   End;
 End;
@@ -3625,6 +3733,8 @@ Begin
       HandleSwitchToWaitForPlayersToConnect();
       LogLeave(EnterID2);
     End;
+    // Before the frame handling, because a lost player can end the round (the state is checked again below)
+    If fGameState = gsPlaying Then KickSilentPlayers();
     If fGameState = gsPlaying Then Begin // Im Spielmodus Frames und Updates der Clients Berechnen
       //  alle 10 s Loggen wie Groß die Spieldaten waren, welche gesandt
       n := GetTickCount64();
