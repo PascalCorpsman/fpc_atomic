@@ -23,7 +23,8 @@ Interface
 Uses
   Classes, SysUtils, controls, OpenGLContext, lNetComponents, lnet,
   uatomic_common, uopengl_animation, uscreens, uChunkmanager, uatomic_field,
-  uatomic, uopengl_graphikengine, usounds, uloaderdialog, umessagedialog, uatomic_global;
+  uatomic, uopengl_graphikengine, usounds, uloaderdialog, umessagedialog, uatomic_global,
+  process, UTF8Process;
 
 Type
   TUDPPingData = Record
@@ -117,6 +118,9 @@ Type
     fParamJoinPort: integer;
     fWaitingForLocalServer: Boolean; // True when waiting for local server to start
     fLastConnectionAttempt: QWord; // Timestamp of last connection attempt
+    fLocalServerWaitStart: QWord; // Timestamp when waiting for the localhost server began, waiting ends after LocalServerStartTimeOut
+    fConnectNotBefore: QWord; // The server started by StartHost needs a moment, the first connection attempt comes not before this timestamp
+    fLocalServer: TProcessUTF8; // The server started by StartHost, while waiting for it, Nil = none
     fPlayingTime_s: integer;
     fPause: Boolean;
     fLastServerDataTick: QWord; // GetTickCount64 of the last chunk from the server, during a round heartbeats come every HeartBeatTime ms
@@ -351,8 +355,6 @@ Uses dglopengl
   , uOpenGL_ASCII_Font
   , uvectormath
   , LCLType
-  , process
-  , UTF8Process
   , uatomic_messages
   , uatomicfont
   , uopengl_spriteengine
@@ -481,6 +483,7 @@ Begin
         fgameState := gs_MainMenu;
         StopPingingForGames;
         fWaitingForLocalServer := false; // Stop waiting for local server when returning to main menu
+        FreeAndNil(fLocalServer); // Only needed while waiting, freeing does not stop the server
         Disconnect();
         HandleSetPause(false); // Sonst bleibt die Hauptmenü Animation ggf stehen, das will natürlich keiner ;)
         If assigned(OnNeedShowCursor) Then OnNeedShowCursor(Nil);
@@ -1199,8 +1202,19 @@ Begin
       p.Parameters.Add(trim(AiLibName));
       log('Server ai: ' + trim(AiLibName), llInfo);
     End;
-    p.Execute;
-    p.free;
+    Try
+      p.Execute;
+    Except
+      On e: Exception Do Begin
+        p.free;
+        LogShow('Error: could not start the server application: ' + e.Message, llError);
+        LogLeave(EnterID);
+        exit;
+      End;
+    End;
+    // Kept while waiting for the connection, OnIdle checks whether the server is still running
+    If assigned(fLocalServer) Then fLocalServer.free;
+    fLocalServer := p;
   End
   Else Begin
     LogShow('Error: could not find server application, abort now', llError);
@@ -1208,16 +1222,17 @@ Begin
     exit;
   End;
   // Bis der Server Steht dauerts ein bischen, also warten wir
+  // Not with sleep on the GUI thread: Join / OnIdle make the first connection attempt not before fConnectNotBefore
 {$IFDEF Windows}
-  sleep(1500); // Unter Windows scheint es deutlich "länger" zu dauern, wie lange genau wäre gut zu wissen ..
+  fConnectNotBefore := GetTickCount64 + 1500; // Unter Windows scheint es deutlich "länger" zu dauern, wie lange genau wäre gut zu wissen ..
 {$ELSE}
-  sleep(500);
+  fConnectNotBefore := GetTickCount64 + 500;
 {$ENDIF}
   // StartClientGame; --> Das Verbinden macht der SwitchToScreen schon ;)
   Application.Restore;
   Application.BringToFront;
   // Die Konsole des Servers kann den Fokus auch noch nach dem Warten übernehmen (z.B. mit Windows Terminal), deshalb holt OnIdle ihn eine Weile zurück
-  fReclaimFocusUntil := GetTickCount64 + 3000;
+  fReclaimFocusUntil := fConnectNotBefore + 3000;
   ReclaimFocus();
   result := true;
   LogLeave(EnterID);
@@ -1307,6 +1322,7 @@ Begin
 
   // Stop waiting for local server - we're connected now
   fWaitingForLocalServer := false;
+  FreeAndNil(fLocalServer); // Only needed while waiting, freeing does not stop the server
 
   fChunkManager.SetNoDelay(true);
   fModTestMode := false; // Wird vom Server ggf. mittels miModInfo aktiviert
@@ -2939,8 +2955,14 @@ Begin
     // This is needed because localhost "connection refused" comes back immediately
     // while remote servers may take time to respond (allowing time for server to start)
     fWaitingForLocalServer := true;
+    fLocalServerWaitStart := GetTickCount64;
     fLastConnectionAttempt := 0; // Will trigger immediate attempt in OnIdle
     log('Localhost connection - will retry periodically until server is available', llInfo);
+    If GetTickCount64 < fConnectNotBefore Then Begin
+      // The server StartHost just started needs a moment, OnIdle makes the first attempt (was a sleep before)
+      LogLeave(EnterID);
+      exit;
+    End;
   End
   Else Begin
     // For remote servers, connection attempt is async - if it fails, Connection_Error will handle it
@@ -3040,6 +3062,7 @@ Begin
   fMessageDialog := Nil;
   fChunkManager.free;
   fChunkManager := Nil;
+  FreeAndNil(fLocalServer); // Does not stop the server
 End;
 
 Procedure TGame.RegisterTCPConnection(Const Connection: TLTCPComponent);
@@ -3689,8 +3712,17 @@ Begin
 
   // Periodically retry connection if we're waiting for local server to start
   // On localhost, "connection refused" comes back immediately, so we need to retry periodically
-  If fWaitingForLocalServer And (fParamJoinIP <> '') Then Begin
-    If (fLastConnectionAttempt = 0) Or (GetTickCount64 - fLastConnectionAttempt >= ConnectionRetryInterval) Then Begin
+  If fWaitingForLocalServer And (fParamJoinIP <> '') And (GetTickCount64 >= fConnectNotBefore) Then Begin
+    // Do not wait forever: the server we started has exited, or nobody answers within LocalServerStartTimeOut
+    If assigned(fLocalServer) And (Not fLocalServer.Running) Then Begin
+      LogShow(format('Error: the server application has stopped (exit status %d).', [fLocalServer.ExitStatus]), llError);
+      SwitchToScreen(sMainScreen); // Stops waiting and frees fLocalServer
+    End
+    Else If GetTickCount64 - fLocalServerWaitStart > LocalServerStartTimeOut Then Begin
+      LogShow(format('Error: could not connect to the server at %s:%d within %d s.', [fParamJoinIP, fParamJoinPort, LocalServerStartTimeOut Div 1000]), llError);
+      SwitchToScreen(sMainScreen); // Stops waiting and frees fLocalServer
+    End
+    Else If (fLastConnectionAttempt = 0) Or (GetTickCount64 - fLastConnectionAttempt >= ConnectionRetryInterval) Then Begin
       fLastConnectionAttempt := GetTickCount64;
       log(format('Retrying connection to %s:%d...', [fParamJoinIP, fParamJoinPort]), llInfo);
       // Initiate new async connection attempt

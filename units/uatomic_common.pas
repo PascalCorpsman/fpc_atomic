@@ -232,6 +232,7 @@ Const
   AtomicSpeedChange = 1.1; // Geschwindigkeitsänderung beim aufsammeln eines Rollschuh Items 1.1 = 10% Schneller
 
   ConnectionRetryInterval = 2000; // Retry every 2 seconds, when connecting to a localhost game
+  LocalServerStartTimeOut = 10000; // Time in ms the client tries to connect to a localhost game (e.g. the server it just started), then it gives up with a message
 
 Var
   AtomicMaxSpeed: single; // Maximale Geschwindigkeit eines Atomic in Kacheln Pro Sekunde
