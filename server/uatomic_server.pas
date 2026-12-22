@@ -380,13 +380,22 @@ Begin
      * Es muss immer alles gelesen werden, sonst passieren merkwürdige Dinge
      *)
     ReadCnt := aSocket.Get(buffer, 1024);
-    If fGameState = gsWaitForPlayersToConnect Then Begin // Nur im Editor Modus, aktzeptieren wir Spieler, also Antworten wir auch nur wenn wir im Editor Modus sind
-      If GetActivePlayerCount() <> 0 Then Begin // Es ist midnestens 1 Spieler Angemeldet, also geben wir den Namen des 1. Spielers an
-        (*
-         * Das ist hier zwar Richtig, aber eigentlich Falsch, korrekt wäre das Suchen des 1. Spielers mit UID <> NoPlayer !
-         * -> Aktuell wertet der Client den String aber eh nicht aus, von daher, who cares...
-         *)
-        UserName := fPLayer[0].UserName + 's game';
+    // Only a real datagram gets an answer, the last Get that empties the socket returns 0 (before, every ping was answered twice)
+    If (ReadCnt > 0) And (fGameState = gsWaitForPlayersToConnect) Then Begin // Nur im Editor Modus, aktzeptieren wir Spieler, also Antworten wir auch nur wenn wir im Editor Modus sind
+      (*
+       * The name of the master, if there is none the first logged in player. Slot 0 may be empty
+       * (the launcher shows this name in its list of found games).
+       *)
+      UserName := '';
+      For i := 0 To high(fPLayer) Do Begin
+        If (fPLayer[i].UID > 0) And (fPLayer[i].UserName <> '') And
+          ((UserName = '') Or (fPLayer[i].UID = fSettings.MasterUid)) Then Begin
+          UserName := fPLayer[i].UserName;
+          If fPLayer[i].UID = fSettings.MasterUid Then break;
+        End;
+      End;
+      If UserName <> '' Then Begin // Es ist midnestens 1 Spieler Angemeldet, also geben wir den Namen des Masters an
+        UserName := UserName + 's game';
       End
       Else Begin // Gar kleine Spieler, dann nur den Servernamen
         UserName := 'no user connected';
