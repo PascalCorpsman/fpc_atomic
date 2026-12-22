@@ -2488,10 +2488,13 @@ Var
   i: Integer;
 Begin
   If (fGameState <> gsPlaying) Or (p <= 0) Then exit;
-  // t is the echo of the timestamp the server sent (CheckSynchrons), a value from the future is not possible
-  t := max(0, min(t, int64(GetTickCount64)));
+  (*
+   * t is the echo of the timestamp the server sent (CheckSynchrons): a value from the future is not possible,
+   * and an older echo than the last one (or garbage like 0) must not move the time back.
+   *)
+  If t > int64(GetTickCount64) Then t := GetTickCount64;
   For i := 0 To high(fPLayer) Do Begin
-    If fPLayer[i].UID = p Then Begin
+    If (fPLayer[i].UID = p) And (t > int64(fPLayer[i].LastSynchronTimeStamp)) Then Begin
       fPLayer[i].LastSynchronTimeStamp := t;
     End;
   End;
