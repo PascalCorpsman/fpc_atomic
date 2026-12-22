@@ -441,10 +441,10 @@ Begin
         End;
       miHeartBeat: Begin
           i := -1;
-          chunk.Data.Read(i, sizeof(i));
+          chunk.Data.Read(i, sizeof(i)); // The uid the client sends is ignored, the heartbeat belongs to the sending socket
           ts := 0;
           chunk.Data.Read(ts, sizeof(ts));
-          HandleReceiveHeartBeat(i, ts);
+          HandleReceiveHeartBeat(Chunk.UID, ts);
         End;
       miRequestLogin: Begin
           HandleRequestUserLogin(Chunk.data, chunk.UID);
@@ -639,6 +639,12 @@ Var
   ClientMode: Byte;
 Begin
   EnterID := LogEnter('TServer.HandleUserLoginRequest');
+  // A second login on the same connection would give it a second player slot and a second entry in fUidInfos
+  If IsLoggedIn(UID) Then Begin
+    log('Ignored second login from ' + inttostr(UID), llWarning);
+    LogLeave(EnterID);
+    exit;
+  End;
   ClientVersion := $FFFFFFFF;
   Stream.Read(ClientVersion, sizeof(ClientVersion));
   m := TMemoryStream.Create;
@@ -2471,7 +2477,9 @@ Procedure TServer.HandleReceiveHeartBeat(p: integer; t: int64);
 Var
   i: Integer;
 Begin
-  If fGameState <> gsPlaying Then exit;
+  If (fGameState <> gsPlaying) Or (p <= 0) Then exit;
+  // t is the echo of the timestamp the server sent (CheckSynchrons), a value from the future is not possible
+  t := max(0, min(t, int64(GetTickCount64)));
   For i := 0 To high(fPLayer) Do Begin
     If fPLayer[i].UID = p Then Begin
       fPLayer[i].LastSynchronTimeStamp := t;
