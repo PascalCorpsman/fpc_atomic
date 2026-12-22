@@ -119,6 +119,7 @@ Type
     fLastConnectionAttempt: QWord; // Timestamp of last connection attempt
     fPlayingTime_s: integer;
     fPause: Boolean;
+    fLastServerDataTick: QWord; // GetTickCount64 of the last chunk from the server, during a round heartbeats come every HeartBeatTime ms
     fNeedDisconnect: Boolean; // Wenn True, dann wird ein Disconnect via Idle Handler durchgeführt (das darf nach LNet nicht im Socket Event gemacht werden da es sonst eine AV-Gibt)
     fActualField: TAtomicField;
     fAtomics: TAtomics;
@@ -1451,6 +1452,7 @@ Begin
   EnterID := 0;
   If DoLog Then
     EnterID := LogEnter('TGame.OnReceivedChunk : ' + MessageIdentifierToString(Chunk.UserDefinedID));
+  fLastServerDataTick := GetTickCount64;
   Case (Chunk.UserDefinedID And $FFFF) Of
     miUpdateMasterID: Begin
         HandleUpdateMasterId(Chunk.Data);
@@ -1944,6 +1946,7 @@ Begin
   StartPlayingSong(fActualField.Sound);
   HandleSetPause(false); // Pause auf jeden Fall, aus
   fPlayingTime_s := 0;
+  fLastServerDataTick := GetTickCount64;
   fgameState := gs_Gaming;
 End;
 
@@ -2024,6 +2027,7 @@ Begin
    * Ende der Pause
    *)
   If Not fPause Then Begin // TODO: Irgendwas stimmt mit der Pause und den Tasten noch nicht ...
+    fLastServerDataTick := GetTickCount64; // During a pause the server sends nothing, the time without data starts again here
     (*
      * Egal was während der Pause war, nun ist es wieder "entdrückt"
      *)
@@ -2965,6 +2969,7 @@ Begin
   fParamJoinIP := '';
   fWaitingForLocalServer := false;
   fPause := false;
+  fLastServerDataTick := 0;
   fNeedDisconnect := false;
   For k In TKeySet Do Begin
     fPlayerIndex[k] := -1;
@@ -3645,6 +3650,18 @@ Begin
    *)
   If fNeedDisconnect Then Begin
     DoDisconnect();
+  End;
+
+  (*
+   * During a round the server sends at least a heartbeat every HeartBeatTime ms (not during a pause and not
+   * during the action replay, then the server waits). If nothing comes for ServerLostTimeOut ms the connection
+   * is half open (cable pulled, server PC gone) and TCP would never tell us, so leave instead of hanging.
+   *)
+  If (fgameState = gs_Gaming) And (Not fPause) And (Not fReplayActive) And (Not fNeedDisconnect) And
+    fChunkManager.Connected And (GetTickCount64 - fLastServerDataTick > ServerLostTimeOut) Then Begin
+    log(format('No data from the server for %d ms, leaving the game', [ServerLostTimeOut]), llWarning);
+    LogShow('Error: lost the connection to the server (no data for ' + inttostr(ServerLostTimeOut Div 1000) + ' s).', llError);
+    SwitchToScreen(sMainScreen); // Disconnects too
   End;
 
   // Convert SDL-Inputs to "keyboard" inputs ;)

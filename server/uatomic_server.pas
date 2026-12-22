@@ -149,6 +149,7 @@ Type
     Procedure EvalFieldHashList(Const List: TFieldHashNameList; SendToMaster: Boolean);
 
     Procedure CheckSynchrons;
+    Procedure KickSilentPlayers; // A player without heartbeat for PlayerLostTimeOut ms leaves like on a normal disconnect
     Procedure ApplyPause(Value: Boolean);
     Procedure CreateNewFrame; // Quasi das Virtuelle render
     Procedure UpdateAllClients; // Aktualisierung aller Clients
@@ -2872,6 +2873,36 @@ Begin
   End;
 End;
 
+Procedure TServer.KickSilentPlayers;
+Var
+  n: int64;
+  i, uid: integer;
+  aSocket: TLSocket;
+Begin
+  (*
+   * Without a FIN (cable pulled, WLAN gone, sleeping laptop) the TCP connection stays open and
+   * CheckSynchrons would pause the match forever. During a pause by a player no heartbeats are sent,
+   * ApplyPause shifts LastSynchronTimeStamp afterwards, so that time does not count.
+   *)
+  If fpausing Then exit;
+  n := GetTickCount64;
+  For i := 0 To high(fPLayer) Do Begin
+    If (fPLayer[i].UID > 0) And (n - int64(fPLayer[i].LastSynchronTimeStamp) > PlayerLostTimeOut) Then Begin
+      uid := fPLayer[i].UID;
+      log(format('No heartbeat from %s for %d ms, the player has left.', [fPLayer[i].UserName, PlayerLostTimeOut]), llWarning);
+      (*
+       * A disconnect from our side does not raise OnDisconnect (lnet only does that when the peer closes
+       * or inside its receive event), so PlayerLeaves is called here, the same way as on a normal disconnect.
+       * Disconnect first, so that the messages of PlayerLeaves do not go to the dead connection.
+       *)
+      aSocket := fChunkManager.UIDToSocket(uid);
+      If assigned(aSocket) Then aSocket.Disconnect(true);
+      PlayerLeaves(uid);
+      exit; // PlayerLeaves changes fPLayer and maybe the game state, the next one in the next loop
+    End;
+  End;
+End;
+
 Procedure TServer.ApplyPause(Value: Boolean);
 Var
   t: int64;
@@ -3699,6 +3730,8 @@ Begin
       HandleSwitchToWaitForPlayersToConnect();
       LogLeave(EnterID2);
     End;
+    // Before the frame handling, because a lost player can end the round (the state is checked again below)
+    If fGameState = gsPlaying Then KickSilentPlayers();
     If fGameState = gsPlaying Then Begin // Im Spielmodus Frames und Updates der Clients Berechnen
       //  alle 10 s Loggen wie Groß die Spieldaten waren, welche gesandt
       n := GetTickCount64();
