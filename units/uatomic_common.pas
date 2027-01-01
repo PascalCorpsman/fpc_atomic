@@ -220,6 +220,8 @@ Const
 
   SynchonizeTimeOut = 800; // Zeit in ms Kommt mehr als 800ms lang keine Heartbeat Message von allen Clients, dann wird eine Zwangspause eingeleitet. (Increased for older machines) (increased for online play over internet)
   HeartBeatTime = 100; // Zeit in ms Muss Sinnigerweise << SynchonizeTimeOut sein.
+  PlayerLostTimeOut = 10000; // Time in ms, server: a player that answers no heartbeat for this long during a round has left (half open connection, e.g. cable pulled), must be >> SynchonizeTimeOut
+  ServerLostTimeOut = 10000; // Time in ms, client: no data from the server for this long during a round (not paused) -> back to the main menu
 
   AtomicActionDoubleTime = 200; // Zeit in ms die zwischen 2 Tastendrücken liegen muss damit sie als "Doppelte" erkannt werden.
   AtomicDieTimeout = 5000; // Die Zeit in ms die gewartet wird bis das Spiel nach dem Letzten "Sterbenden" Beendet wird.
@@ -230,6 +232,7 @@ Const
   AtomicSpeedChange = 1.1; // Geschwindigkeitsänderung beim aufsammeln eines Rollschuh Items 1.1 = 10% Schneller
 
   ConnectionRetryInterval = 2000; // Retry every 2 seconds, when connecting to a localhost game
+  LocalServerStartTimeOut = 10000; // Time in ms the client tries to connect to a localhost game (e.g. the server it just started), then it gives up with a message
 
 Var
   AtomicMaxSpeed: single; // Maximale Geschwindigkeit eines Atomic in Kacheln Pro Sekunde
