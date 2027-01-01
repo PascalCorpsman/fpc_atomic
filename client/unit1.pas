@@ -387,7 +387,9 @@ Begin
     OpenGL_ASCII_Font.Textout(5, 5, atomic_dialog_Layer + 2 * atomic_EPSILON, s);
     Exit2d();
   End;
+{$IFNDEF LCLGTK3}
   OpenGLControl1.SwapBuffers;
+{$ENDIF}
 End;
 
 Procedure TForm1.OpenGLControl1Resize(Sender: TObject);

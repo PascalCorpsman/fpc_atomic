@@ -102,7 +102,6 @@ Type
     Procedure EqualizeRanges;
     Procedure SetAniSprite(Index: integer; AValue: TAniSprite);
 
-    Function SaveToStream(Const Stream: TStream): Boolean;
     Function LoadFromStream(Const Stream: TStream): Boolean;
 
     Function OnSpriteOverflow(Sender: TObject; MetaData: Pointer): Boolean;
@@ -152,6 +151,8 @@ Type
 
     Function GetFirstBitmap(): TBitmap; // Zum erstellen von Vorschau Bildern, verwendet wird Angle = 0, erstes Frame
 
+    // Writes the .ani format without changing the document's Changed flag.
+    Function SaveToStream(Const Stream: TStream): Boolean;
     Function SaveToFile(Const Filename: String): Boolean;
 
     (*
@@ -931,11 +932,16 @@ Function TOpenGL_Animation.SaveToFile(Const Filename: String): Boolean;
 Var
   fs: TMemoryStream;
 Begin
-  result := false;
   fs := TMemoryStream.Create();
-  result := SaveToStream(fs);
-  fs.SaveToFile(Filename);
-  fs.free;
+  Try
+    Result := SaveToStream(fs);
+    If Result Then Begin
+      fs.SaveToFile(Filename);
+      fchanged := False;
+    End;
+  Finally
+    fs.Free;
+  End;
 End;
 
 Function TOpenGL_Animation.LoadFromFile(Const Filename: String;
